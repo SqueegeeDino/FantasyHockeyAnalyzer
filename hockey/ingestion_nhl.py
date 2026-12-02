@@ -2,11 +2,13 @@ import sqlite3
 from datetime import datetime
 import requests as rq
 from concurrent.futures import ThreadPoolExecutor
+import json
 # Hockey/Fantasy imports
 import nhlAPI
 from nhlpy import NHLClient
 from hockey.config import DB_PATH
 from hockey.config import SEASON
+from hockey.global_helpers import debug_print as dPrint
 
 # // NHL API specifics
 client = NHLClient()
@@ -38,8 +40,6 @@ def _dbPlayerIndexNHLFix():
 
     conn.commit()
     conn.close()
-
-
 
 # dbPlayerIndexNHLPop populates the player_index_nhl table using NHL player info
 def dbPlayerIndexNHLPop():
@@ -150,13 +150,11 @@ def populate_hits_blocks():
 
 # == RealtimeTable Functions ==
 # RealtimeTable is how we find data like hits, blocks, and time on ice. There's lots of interesting stats in here for future use
+LIMIT = 100
+START = 0
 REALTIME_URL = (
     "https://api.nhle.com/stats/rest/en/skater/realtime"
-    "?isAggregate=true"
-    "&isGame=false"
-    "&limit=-1"
-    # change seasonId here as needed
-    f"&cayenneExp=seasonId={SEASON} and gameTypeId=2"
+
 )
 
 def dbEnsureRealtimeTable(): # Build the table inside the database
@@ -175,27 +173,71 @@ def dbEnsureRealtimeTable(): # Build the table inside the database
     conn.commit()
     conn.close()
 
-def fetch_realtime_json(): # Actually call the API endpoint
-    resp = rq.get(REALTIME_URL)
+def fetch_realtime_json(limit: int = -1, start: int = 0, season = SEASON, debug=False): # Actually call the API endpoint
+    """
+    Fetch the realtime data and dump it to a json response
+
+    Args:
+    limit: Default -1 returns maximum possible. Usual responses seem to be limited to 100 at a time
+    start: Index starts at 0, so a page of 100 returns items 0-99
+    season: Expects a 2 year 8 digit number, eg "20262027"
+    """
+    params = {
+        "isAggregate": "true",
+        "isGame": "false",
+        "limit": limit,
+        "start": start,
+        "cayenneExp": f"seasonId={SEASON} and gameTypeId=2",
+    }
+
+    resp = rq.get(REALTIME_URL, params=params)
     resp.raise_for_status()
+    if debug:
+        dPrint(f"Realtime URL: {REALTIME_URL}")
+        data = resp.json()
+
+        with open("fetch_realtime_response.json", "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=4, ensure_ascii=False)
     return resp.json()
 
-def dbPopulateRealtime():
+def dbPopulateRealtime(limit: int = -1, start: int = 0, season = SEASON, wipe=False, debug=False):
     """
     Fetches realtime skater data (hits, blockedShots, toi/g) for a season
     and stores it in rawstats_dynamic_skater_realtime.
+
+    Args:
+        limit: Default -1 returns maximum possible. Usual responses seem to be limited to 100 at a time, passed to fetch_realtime_json()
+        start: Index starts at 0, so a page of 100 returns items 0-99, passed to fetch_realtime_json()
+        season: Expects a 2 year 8 digit number, eg "20262027", passed to fetch_realtime_json()
+        wipe: Wipe this season before inserting
+        debug: Enable debugging functions
     """
     dbEnsureRealtimeTable()
-    data = fetch_realtime_json()
+    data = fetch_realtime_json(debug)
 
     rows = data.get("data", [])
+    total = data.get("total") # Total number of players picked up by the realtime query
+
+    if limit == 0:
+        LIMIT = 100
+    elif limit < 0:
+        LIMIT = total
+    else:
+        LIMIT = limit
+    
+    iNeed = total/LIMIT# Total players divided by 100. Each response returns 100 (or LIMIT) players, starting at 0 going to 99
+
+    if debug:
+        dPrint(f"Total: {total}")
+        dPrint(f"Iterations needed: {iNeed}")
 
     conn = sqlite3.connect(DB_PATH)
     cur = conn.cursor()
 
     # optional: wipe this season before inserting
     # since the endpoint is season-specific, it's safe
-    cur.execute("DELETE FROM rawstats_dynamic_skater_realtime WHERE seasonId = ?", (SEASON,))
+    if wipe:
+        cur.execute("DELETE FROM rawstats_dynamic_skater_realtime WHERE seasonId = ?", (SEASON,))
 
     for item in rows:
         player_id = item.get("playerId")
