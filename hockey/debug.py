@@ -1,4 +1,4 @@
-import nhlAPI
+import hockey.nhlAPI as nhlAPI
 import hockey.databaseManager as dbm
 import sqlite3
 import pandas as pd

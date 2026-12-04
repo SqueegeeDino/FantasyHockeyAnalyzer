@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import math
 # Hockey/Fantasy imports
-import nhlAPI
+import hockey.nhlAPI as nhlAPI
 from nhlpy import NHLClient
 from hockey.config import DB_PATH
 from hockey.config import SEASON

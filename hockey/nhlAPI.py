@@ -5,7 +5,7 @@ from nhlpy import NHLClient
 import hockey.config as cfg
 from hockey.config import DB_PATH
 
-limit = -1 # -1 for all results
+limit = -1 # -1 for all results <!!!! -1 doesn't return all results anymore. NHL changed their API, max call is 100 now
 
 # Base endpoint for NHL stats API
 endpointBase = "https://api.nhle.com/stats/rest/en"

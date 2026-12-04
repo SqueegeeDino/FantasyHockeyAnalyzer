@@ -1,5 +1,5 @@
 import sqlite3
-import nhlAPI
+import hockey.nhlAPI as nhlAPI
 from concurrent.futures import ThreadPoolExecutor
 import hockey.databaseManager as dbm
 import hockey.ingestion_espn as ingESPN
