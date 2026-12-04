@@ -97,6 +97,25 @@ def fetch_team_roster(team_abbr, debug=True):
         print(f"Fetched team: {team_abbr}")
     return team_abbr, roster
 
+def fetchRawstats(goalie: bool = False,
+                  limit: int = 100,
+                  season = SEASON,
+                  debug: bool = True):
+
+    """
+    Fetches the basic raw stats like goals, shots, assists, etc.
+
+    args:
+    goalie: False returns skaters, true goalies
+    season: Return the stats for a specific season
+    """
+
+    # GameTypeId=2 is regular season, 3 for playoffs
+    # Sort options: https://gitlab.com/dword4/nhlapi/-/blob/master/stats-api.md#skater-summary
+    # Sort desc is high to low, asc is low to high
+    endpoint = "https://api.nhle.com/stats/rest/en"
+    
+
 def fetch_hits_blocks_for_player(player_id: int, season_id: int):
     # PSEUDOCODE: you’ll need to confirm the real URL/params
     # based on that “get_NHL_Player_game_logs” description.
