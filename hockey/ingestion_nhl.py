@@ -3,6 +3,7 @@ from datetime import datetime
 import requests as rq
 from concurrent.futures import ThreadPoolExecutor
 import json
+import math
 # Hockey/Fantasy imports
 import nhlAPI
 from nhlpy import NHLClient
@@ -200,7 +201,7 @@ def fetch_realtime_json(limit: int = -1, start: int = 0, season = SEASON, debug=
             json.dump(data, f, indent=4, ensure_ascii=False)
     return resp.json()
 
-def dbPopulateRealtime(limit: int = -1, start: int = 0, season = SEASON, wipe=False, debug=False):
+def dbPopulateRealtime(limit: int = -1, season = SEASON, wipe=False, debug=False):
     """
     Fetches realtime skater data (hits, blockedShots, toi/g) for a season
     and stores it in rawstats_dynamic_skater_realtime.
@@ -213,21 +214,22 @@ def dbPopulateRealtime(limit: int = -1, start: int = 0, season = SEASON, wipe=Fa
         debug: Enable debugging functions
     """
     dbEnsureRealtimeTable()
-    data = fetch_realtime_json(debug)
 
-    rows = data.get("data", [])
+    # Call the API once to get the total 
+    data = fetch_realtime_json(debug=debug)
     total = data.get("total") # Total number of players picked up by the realtime query
-
+    # Secure the limit value to a useable range, dividing by 0 is prevented here
     if limit == 0:
         LIMIT = 100
     elif limit < 0:
         LIMIT = total
     else:
         LIMIT = limit
-    
-    iNeed = total/LIMIT# Total players divided by 100. Each response returns 100 (or LIMIT) players, starting at 0 going to 99
+    # Set the iNeed value for further pagination
+    iNeed = math.ceil(total/LIMIT) # Total players divided by 100, rounded up to int. Each response returns 100 (or LIMIT) players, starting at 0 going to 99
 
     if debug:
+        dPrint(f"Limit: {LIMIT}")
         dPrint(f"Total: {total}")
         dPrint(f"Iterations needed: {iNeed}")
 
@@ -239,21 +241,27 @@ def dbPopulateRealtime(limit: int = -1, start: int = 0, season = SEASON, wipe=Fa
     if wipe:
         cur.execute("DELETE FROM rawstats_dynamic_skater_realtime WHERE seasonId = ?", (SEASON,))
 
-    for item in rows:
-        player_id = item.get("playerId")
-        hits = item.get("hits", 0)
-        blocked = item.get("blockedShots", 0)
-        toi = item.get("timeOnIcePerGame", 0)
-        # this endpoint didn't explicitly include seasonId in your sample,
-        # but it's in the filter, so we can hardcode it here:
-        season_id = SEASON
+    rows = data.get("data", [])
+    iterations = 1
+    for i in range(iNeed):
+        data = fetch_realtime_json(limit=limit, start=i*100, season=season)
+        rows = data.get("data", [])
+        for item in rows:
+            player_id = item.get("playerId")
+            hits = item.get("hits", 0)
+            blocked = item.get("blockedShots", 0)
+            toi = item.get("timeOnIcePerGame", 0)
+            # this endpoint didn't explicitly include seasonId in your sample,
+            # but it's in the filter, so we can hardcode it here:
+            season_id = SEASON
 
-        cur.execute("""
-            INSERT OR REPLACE INTO rawstats_dynamic_skater_realtime
-                (playerId, seasonId, hits, blockedShots, timeOnIcePerGame)
-            VALUES (?, ?, ?, ?, ?)
-        """, (player_id, season_id, hits, blocked, toi))
+            cur.execute("""
+                INSERT OR REPLACE INTO rawstats_dynamic_skater_realtime
+                    (playerId, seasonId, hits, blockedShots, timeOnIcePerGame)
+                VALUES (?, ?, ?, ?, ?)
+            """, (player_id, season_id, hits, blocked, toi))
+        iterations += 1
 
     conn.commit()
     conn.close()
-    print(f"✅ Inserted/updated {len(rows)} realtime rows.")
+    print(f"✅ Inserted/updated {len(rows*iterations)} realtime rows.")

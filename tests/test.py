@@ -25,11 +25,11 @@ print("Test.py Done")
 print(f"League ID and type: {wh.findLeagueFromURL(leagueURL)}")
 
 cfg.LEAGUE_ID_STR, cfg.LEAGUE_TYPE = wh.findLeagueFromURL(leagueURL)
-print(f"[test.py] League ID: {cfg.LEAGUE_ID_STR}")
-print(f"[test.py] League type: {cfg.LEAGUE_TYPE}")
+dPrint(f"League ID: {cfg.LEAGUE_ID_STR}")
+dPrint(f"League type: {cfg.LEAGUE_TYPE}")
 
 print(f"Teams: {ingFF.ff_apiGetTeams(leagueID, True)}")
 
-ingNHL.dbPopulateRealtime(limit=100, start=0, wipe=True, debug=True)
+ingNHL.dbPopulateRealtime(limit=100, wipe=True, debug=True)
 
 dPrint("Done")
