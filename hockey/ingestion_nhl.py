@@ -98,34 +98,41 @@ def fetch_team_roster(team_abbr, debug=True):
     return team_abbr, roster
 
 # This will replace rawstats_dynamic_skater from hockey.nhlAPI.py
-def fetchRawstats(goalie: bool = False,
+def fetch_Rawstats(goalie: bool = False,
                   limit: int = 100,
                   season = SEASON,
                   debug: bool = True):
-
     """
     Fetches the basic raw stats like goals, shots, assists, etc.
 
-    args:
-    goalie: False returns skaters, true goalies
-    season: Return the stats for a specific season
+    Args:
+        goalie: False returns skaters, true goalies,
+        limit: Max results per page
+        season: Return the stats for a specific season
     """
-
+    TABLE_NAME_SKATER = "rawstats_dynamic_skater"
+    TABLE_NAME_GOALIE = "rawstats_dynamic_goalie"
     # GameTypeId=2 is regular season, 3 for playoffs
     # Sort options: https://gitlab.com/dword4/nhlapi/-/blob/master/stats-api.md#skater-summary
     # Sort desc is high to low, asc is low to high
     endpointSkater = "https://api.nhle.com/stats/rest/en/skater/summary"
     endpointGoalie = "https://api.nhle.com/stats/rest/en/goalie/summary"
-    if goalie:
+    if goalie: # If goalie = true, sort the endpoint by wins and use the goalie version
         sort = "wins"
-    else:
+        endpoint = endpointGoalie
+    else: # Else just runs for skaters
         sort = "points"
+        endpoint = endpointSkater
     params = {
         "limit": limit,
         "sort": sort,
         "dir": "desc",
         "cayenneExp": f"seasonId={SEASON} and gameTypeId=2"
     }
+
+    resp = rq.get(endpoint, params=params)
+    resp.raise_for_status()
+    return resp.json()
 
 # Bloodline Alpha endpoint, not currently used
 # Probably will be applicable for deep dives into specific player stats
@@ -145,9 +152,7 @@ def fetch_hits_blocks_for_player(player_id: int, season_id: int):
     }
 
     resp = rq.get(endpoint, params=params)
-    if resp.status_code != 200:
-        raise ValueError(f"Ingestion NHL bad response: {resp.status_code}")
-
+    resp.raise_for_status()
     js = resp.json()
 
     # We expect something like { "hits": 143, "blockedShots": 82 }
@@ -212,9 +217,9 @@ def fetch_realtime_json(limit: int = -1, start: int = 0, season = SEASON, debug=
     Fetch the realtime data and dump it to a json response
 
     Args:
-    limit: Default -1 returns maximum possible. Usual responses seem to be limited to 100 at a time
-    start: Index starts at 0, so a page of 100 returns items 0-99
-    season: Expects a 2 year 8 digit number, eg "20262027"
+        limit: Default -1 returns maximum possible. Usual responses seem to be limited to 100 at a time
+        start: Index starts at 0, so a page of 100 returns items 0-99
+        season: Expects a 2 year 8 digit number, eg "20262027"
     """
     params = {
         "isAggregate": "true",
