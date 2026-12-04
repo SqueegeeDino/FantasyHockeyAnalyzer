@@ -97,6 +97,7 @@ def fetch_team_roster(team_abbr, debug=True):
         print(f"Fetched team: {team_abbr}")
     return team_abbr, roster
 
+# This will replace rawstats_dynamic_skater from hockey.nhlAPI.py
 def fetchRawstats(goalie: bool = False,
                   limit: int = 100,
                   season = SEASON,
@@ -113,9 +114,21 @@ def fetchRawstats(goalie: bool = False,
     # GameTypeId=2 is regular season, 3 for playoffs
     # Sort options: https://gitlab.com/dword4/nhlapi/-/blob/master/stats-api.md#skater-summary
     # Sort desc is high to low, asc is low to high
-    endpoint = "https://api.nhle.com/stats/rest/en"
-    
+    endpointSkater = "https://api.nhle.com/stats/rest/en/skater/summary"
+    endpointGoalie = "https://api.nhle.com/stats/rest/en/goalie/summary"
+    if goalie:
+        sort = "wins"
+    else:
+        sort = "points"
+    params = {
+        "limit": limit,
+        "sort": sort,
+        "dir": "desc",
+        "cayenneExp": f"seasonId={SEASON} and gameTypeId=2"
+    }
 
+# Bloodline Alpha endpoint, not currently used
+# Probably will be applicable for deep dives into specific player stats
 def fetch_hits_blocks_for_player(player_id: int, season_id: int):
     # PSEUDOCODE: you’ll need to confirm the real URL/params
     # based on that “get_NHL_Player_game_logs” description.
@@ -133,7 +146,7 @@ def fetch_hits_blocks_for_player(player_id: int, season_id: int):
 
     resp = rq.get(endpoint, params=params)
     if resp.status_code != 200:
-        return None
+        raise ValueError(f"Ingestion NHL bad response: {resp.status_code}")
 
     js = resp.json()
 
@@ -144,6 +157,7 @@ def fetch_hits_blocks_for_player(player_id: int, season_id: int):
     return hits, blocks
 
 # Add data from fetch_hits_blocks_for_player to the rawstats_dynamic_skater table
+# Calls Bloodline Alpha API 
 def populate_hits_blocks():
     conn = sqlite3.connect(DB_PATH)
     cur = conn.cursor()
