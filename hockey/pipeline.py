@@ -26,10 +26,10 @@ def helpNHL(debug=False, on_status=None):
     report = on_status or (lambda message: None)
     report("Fetching NHL skater and goalie statistics…")
     with ThreadPoolExecutor(max_workers=3) as ex:
-        fut_rawSkate = ex.submit(nhlAPI.rawstats_dynamic_skater)
-        fut_rawGoal = ex.submit(nhlAPI.rawstats_dynamic_goalie)
-        fut_rawSkate.result()
-        fut_rawGoal.result()
+        fut_raw = ex.submit(ingNHL.populate_rawstats)
+
+        fut_raw.result()
+
         if debug==True:
             print("✅ helpNHL TPE workers done")
     report("Updating NHL-to-fantasy player mappings…")

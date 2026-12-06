@@ -200,12 +200,48 @@ def populate_rawstats(season = SEASON,
 
         conn.commit()
         pages_count += 1
-
-    # Iterate for goalies
-
     if debug:
-        dPrint(f"Pages iterated: {pages_count}")
-        dPrint(f"Rows inserted: {rows_count}")
+        dPrint(f"Skater pages iterated: {pages_count}")
+        dPrint(f"Skater rows inserted: {rows_count}")
+    # Data building for goalies
+    total = total_goalie
+    iNeed = math.ceil(total/100) # Number of iterations needed
+    table_name = TABLE_NAME_GOALIE
+    # Build goalie columns
+    main = fetch_Rawstats(goalie=True, start=0)
+    data = main.get("data")
+    columns = list(data[0].keys())
+    column_defs = []
+    for key in columns:
+        val = next((item[key] for item in data if key in item and item[key] is not None), None)
+        col_type = _infer_type(val)
+        # Sets primary key
+        if key == "playerId":
+            column_defs.append(f"{key} {col_type} PRIMARY KEY")
+        else:
+            column_defs.append(f"{key} {col_type}")
+    schema_sql = f"CREATE TABLE IF NOT EXISTS {table_name} ({', '.join(column_defs)})"
+    cur.execute(schema_sql)
+
+    # SQLITE3 placeholders for data insertion
+    placeholders = ", ".join("?" for _ in columns)
+    insert_sql = f"INSERT OR REPLACE INTO {table_name} ({', '.join(columns)}) VALUES ({placeholders})"
+
+    rows_count = 0
+    pages_count = 0
+    for i in range(iNeed): # Each i is the next page of 100
+        data = fetch_Rawstats(goalie=True, start=i*100)
+        rows = data.get("data", [])
+        for item in rows:
+            values = [item.get(col) for col in columns]
+            cur.execute(insert_sql, values)
+            rows_count += 1
+
+        conn.commit()
+        pages_count += 1
+    if debug:
+        dPrint(f"Goalie pages iterated: {pages_count}")
+        dPrint(f"Goalie rows inserted: {rows_count}")
     conn.close()
     dPrint("Populated rawstats")
 
