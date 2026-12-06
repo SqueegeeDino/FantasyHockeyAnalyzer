@@ -42,6 +42,15 @@ def _dbPlayerIndexNHLFix():
     conn.commit()
     conn.close()
 
+# Map Python types → SQLite types
+def _infer_type(value):
+    if isinstance(value, int):
+        return "INTEGER"
+    elif isinstance(value, float):
+        return "REAL"
+    else:
+        return "TEXT"
+
 # dbPlayerIndexNHLPop populates the player_index_nhl table using NHL player info
 def dbPlayerIndexNHLPop():
     conn = sqlite3.connect(DB_PATH)
@@ -101,7 +110,8 @@ def fetch_team_roster(team_abbr, debug=True):
 def fetch_Rawstats(goalie: bool = False,
                   limit: int = 100,
                   season = SEASON,
-                  debug: bool = True):
+                  start: int = 0,
+                  debug: bool = False):
     """
     Fetches the basic raw stats like goals, shots, assists, etc.
 
@@ -110,8 +120,7 @@ def fetch_Rawstats(goalie: bool = False,
         limit: Max results per page
         season: Return the stats for a specific season
     """
-    TABLE_NAME_SKATER = "rawstats_dynamic_skater"
-    TABLE_NAME_GOALIE = "rawstats_dynamic_goalie"
+
     # GameTypeId=2 is regular season, 3 for playoffs
     # Sort options: https://gitlab.com/dword4/nhlapi/-/blob/master/stats-api.md#skater-summary
     # Sort desc is high to low, asc is low to high
@@ -125,6 +134,7 @@ def fetch_Rawstats(goalie: bool = False,
         endpoint = endpointSkater
     params = {
         "limit": limit,
+        "start": start,
         "sort": sort,
         "dir": "desc",
         "cayenneExp": f"seasonId={SEASON} and gameTypeId=2"
@@ -132,7 +142,72 @@ def fetch_Rawstats(goalie: bool = False,
 
     resp = rq.get(endpoint, params=params)
     resp.raise_for_status()
+
+    if debug:
+        dPrint(f"Rawstats URL: {resp.url}")
+        dPrint(f"Goalie bool: {goalie}")
+        data = resp.json()
+        with open(f"fetch_rawstats_goalie{goalie}.json", "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=4, ensure_ascii=False)
     return resp.json()
+
+def populate_rawstats(season = SEASON,
+                      debug: bool = False):
+    conn = sqlite3.connect(DB_PATH)
+    if debug:
+        dPrint(f"Start")
+
+    cur = conn.cursor()
+    
+    TABLE_NAME_SKATER = "rawstats_dynamic_skater"
+    TABLE_NAME_GOALIE = "rawstats_dynamic_goalie"
+    total_skater = fetch_Rawstats(goalie=False).get("total")
+    total_goalie = fetch_Rawstats(goalie=True).get("total")
+
+    # Data building for skaters
+    total = total_skater
+    iNeed = math.ceil(total/100) # Number of iterations needed
+    table_name = TABLE_NAME_SKATER
+    # Build skater columns
+    main = fetch_Rawstats(goalie=False, start=0)
+    data = main.get("data")
+    columns = list(data[0].keys())
+    column_defs = []
+    for key in columns:
+        val = next((item[key] for item in data if key in item and item[key] is not None), None)
+        col_type = _infer_type(val)
+        # Sets primary key
+        if key == "playerId":
+            column_defs.append(f"{key} {col_type} PRIMARY KEY")
+        else:
+            column_defs.append(f"{key} {col_type}")
+    schema_sql = f"CREATE TABLE IF NOT EXISTS {table_name} ({', '.join(column_defs)})"
+    cur.execute(schema_sql)
+
+    # SQLITE3 placeholders for data insertion
+    placeholders = ", ".join("?" for _ in columns)
+    insert_sql = f"INSERT OR REPLACE INTO {table_name} ({', '.join(columns)}) VALUES ({placeholders})"
+
+    rows_count = 0
+    pages_count = 0
+    for i in range(iNeed): # Each i is the next page of 100
+        data = fetch_Rawstats(goalie=False, start=i*100)
+        rows = data.get("data", [])
+        for item in rows:
+            values = [item.get(col) for col in columns]
+            cur.execute(insert_sql, values)
+            rows_count += 1
+
+        conn.commit()
+        pages_count += 1
+
+    # Iterate for goalies
+
+    if debug:
+        dPrint(f"Pages iterated: {pages_count}")
+        dPrint(f"Rows inserted: {rows_count}")
+    conn.close()
+    dPrint("Populated rawstats")
 
 # Bloodline Alpha endpoint, not currently used
 # Probably will be applicable for deep dives into specific player stats
@@ -193,7 +268,6 @@ LIMIT = 100
 START = 0
 REALTIME_URL = (
     "https://api.nhle.com/stats/rest/en/skater/realtime"
-
 )
 
 def dbEnsureRealtimeTable(): # Build the table inside the database
@@ -289,7 +363,7 @@ def dbPopulateRealtime(limit: int = -1, season = SEASON, wipe=False, debug=False
             hits = item.get("hits", 0)
             blocked = item.get("blockedShots", 0)
             toi = item.get("timeOnIcePerGame", 0)
-            # this endpoint didn't explicitly include seasonId in your sample,
+            # this endpoint didn't explicitly include seasonId in our sample,
             # but it's in the filter, so we can hardcode it here:
             season_id = SEASON
 
