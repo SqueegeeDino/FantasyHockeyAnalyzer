@@ -222,8 +222,17 @@ COLUMN_CONFIG = {
       ),
 }
 
-table_area.dataframe(
+selection_mode = "single-row"
+
+table_event = table_area.dataframe(
     prepare_display(rankings_filtered, rename_columns=False),
     column_config=COLUMN_CONFIG,
     hide_index=True, 
-    width="stretch")
+    width="stretch",
+    on_select="rerun",
+    selection_mode=selection_mode)
+
+if table_event.selection.rows:
+     selected_idx = table_event.selection.rows[0]
+     selected_item = rankings_filtered.iloc[selected_idx]
+     st.write(f"Selected player {selected_item}")
