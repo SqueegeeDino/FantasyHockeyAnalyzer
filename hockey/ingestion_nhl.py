@@ -151,6 +151,7 @@ def fetch_Rawstats(goalie: bool = False,
             json.dump(data, f, indent=4, ensure_ascii=False)
     return resp.json()
 
+# Uses fetch_Rawstats() to iterate through enough pages to grab all players
 def populate_rawstats(season = SEASON,
                       debug: bool = False):
     conn = sqlite3.connect(DB_PATH)

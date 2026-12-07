@@ -32,6 +32,7 @@ def infer_type(value):
 TABLE_NAME_SKATER = "rawstats_dynamic_skater"
 TABLE_NAME_GOALIE = "rawstats_dynamic_goalie"
 
+# Defunct, no longer called. Issue with -1 not calling all results anymore broke this
 def rawstats_dynamic_skater(database_name=DB_PATH, table_name=TABLE_NAME_SKATER, endpoint=endpointSkater):
     # Handle skater request and population
     reSkater = rq.get(endpoint)
