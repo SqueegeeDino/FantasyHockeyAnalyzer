@@ -225,8 +225,8 @@ COLUMN_CONFIG = {
       "faceoffWinPct": stat_column("FO%", "Faceoff win percentage", "percent"),
       "hits": stat_column("HIT", "Hits"),
       "blockedShots": stat_column("BLK", "Shots blocked"),
-      "timeOnIcePerGame": stat_column("TOI/GP (s)", "Skater ice time per game in seconds", "%.2f"),
-      "realtimeTOI": stat_column("RT TOI/GP (s)", "Ice time per game in seconds from the realtime report", "%.2f"),
+      "timeOnIcePerGame": st.column_config.TextColumn("TOI/GP", help="Skater ice time per game (minutes:seconds)"),
+      "realtimeTOI": st.column_config.TextColumn("RT TOI/GP", help="Realtime report ice time per game (minutes:seconds)"),
       "gamesStarted": stat_column("GS", "Games started in goal"),
       "wins": stat_column("W", "Goalie wins"),
       "losses": stat_column("L", "Goalie losses"),
@@ -238,7 +238,7 @@ COLUMN_CONFIG = {
       "savePct": stat_column("SV%", "Save percentage", "percent"),
       "goalsAgainst": stat_column("GA", "Goals against"),
       "goalsAgainstAverage": stat_column("GAA", "Goals against per 60 minutes", "%.2f"),
-      "timeOnIce": stat_column("TOI (s)", "Total goalie ice time in seconds"),
+      "timeOnIce": st.column_config.TextColumn("TOI", help="Total goalie ice time (minutes:seconds)"),
       "nhl_id": st.column_config.NumberColumn(
             label="NHL ID",
             help="Unique player ID assigned by the NHL",
@@ -276,8 +276,9 @@ COLUMN_CONFIG = {
 
 selection_mode = "single-cell"
 
+display_rankings = prepare_display(rankings_filtered, rename_columns=False)
 table_event = table_area.dataframe(
-    prepare_display(rankings_filtered, rename_columns=False),
+    display_rankings,
     column_config=COLUMN_CONFIG,
     column_order=DEFAULT_VISIBLE_COLUMNS,
     hide_index=True, 
@@ -289,4 +290,4 @@ if table_event.selection.cells:
     row_position, _ = table_event.selection.cells[0]
     selected_player = rankings_filtered.iloc[row_position]
     st.subheader(selected_player["playerFullName"])
-    st.write(selected_player.astype("string").rename("Value"))
+    st.write(display_rankings.iloc[row_position].astype("string").rename("Value"))
