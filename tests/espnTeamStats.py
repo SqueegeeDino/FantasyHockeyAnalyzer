@@ -1,6 +1,5 @@
 import hockey.ingestion_espn as iESPN
 import json
-import espn_api.hockey as eaH
 from hockey.global_helpers import dump
 from hockey.global_helpers import debug_print as dPrint
 import csv
@@ -11,11 +10,7 @@ from pprint import pprint
 leagueID = 190894274
 year = 2027
 
-league = eaH.League(
-    league_id=leagueID,
-    year=year,
-    fetch_league=True
-)
+league = iESPN.load_league(leagueID, year)
 
 def map_teamIDs() -> dict:
     team_list = []

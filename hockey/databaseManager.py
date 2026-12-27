@@ -69,8 +69,9 @@ def dbScoringPop(
         ingFF.apiScoringGet(leagueID=leagueID)
         _dbScoringFF(conn, cur)
     elif leagueType == 'ESPN':
-        ingESPN.espn_getScoring(leagueID=leagueID, year=leagueYear)
-        _dbScoringESPN(conn, cur)
+        league = ingESPN.load_league(leagueID, leagueYear)
+        scoring = ingESPN.export_scoring(league)
+        _dbScoringESPN(conn, cur, scoring)
     elif leagueType == 'Yahoo':
         return
     elif leagueType == 'FanTrax':
@@ -116,41 +117,21 @@ def _dbScoringFF(connection, cursor):
     conn.commit()
     conn.close()       
 
-def _dbScoringESPN(connection, cursor):
-    conn = connection
-    cur = cursor
+def _dbScoringESPN(connection, cursor, scoring):
+    with open("espnScoring_key.json", encoding="utf-8") as file:
+        stats = json.load(file)["scoringItems"]
 
-    with open('espnScoring_key.json', 'r') as fileKey: # Open the key 
-        dataKey = json.load(fileKey)
+    points = {rule["statId"]: rule["points"] for rule in scoring["scoringItems"]}
+    cursor.executemany(
+        "INSERT OR REPLACE INTO score (statID, name, value, pos) VALUES (?, ?, ?, ?)",
+        (
+            (stat["statId"], stat["Stat Name"], points.get(stat["statId"], 0), stat["Player Type"])
+            for stat in stats
+        ),
+    )
+    connection.commit()
+    connection.close()
 
-    for i in dataKey["scoringItems"]: # Loop through all the items in the key
-        id = i["statId"]
-        pos = i["Player Type"]
-        name = i["Stat Name"]
-        pts = 0
-        d = [id, name, pts, pos]
-        cur.execute("""
-                    INSERT OR REPLACE INTO score (statID, name, value, pos)
-                    VALUES (?, ?, ?, ?)
-                    """, 
-                    d)
-        conn.commit()
-
-    with open('espnScoring_output.json', 'r') as file: # Open the json in read mode
-        data = json.load(file) # Set data variable to hold the json data
-
-    for rule in data["scoringItems"]: # Loop through all the items in "scoringItems"
-        id = rule["statId"]
-        points = rule["points"]
-        # Update each row in the score table, setting the points value where the ID matches
-        cur.execute("""
-                UPDATE score
-                SET value=?
-                WHERE statID=?
-                """,
-                (points, id))
-        conn.commit()
-    conn.close()
 
 def _player_name_key(name):
     """Compare names without accents, case differences, or extra whitespace."""
