@@ -3,6 +3,10 @@ import json
 import espn_api.hockey as eaH
 from hockey.global_helpers import dump
 from hockey.global_helpers import debug_print as dPrint
+import csv
+import statistics
+import pandas as pd
+from pprint import pprint
 
 leagueID = 190894274
 year = 2027
@@ -12,10 +16,6 @@ league = eaH.League(
     year=year,
     fetch_league=True
 )
-
-matchup = league.matchup
-
-#iESPN.espn_getStandings(190894274, 2027)
 
 def map_teamIDs() -> dict:
     team_list = []
@@ -29,17 +29,124 @@ def map_teamIDs() -> dict:
             team_index[i] = team_data.team_name
     return(team_index)
 
-def espn_getStandings(id):
-    team_stats = league.get_team_data(i).stats
-    return team_stats
+def get_teamStats():
+    team_stats = []
 
+    for team in league.teams:
+        team_stats.append({
+            "Team": team.team_name,
+            **(team.stats or {})
+        })
 
-team_ids = map_teamIDs()
-dPrint(team_ids)
-'''
-for i in team_ids:
-    print(f"Team Stats: {league.get_team_data(i).team_name} {espn_getStandings(i)}")
-'''
+    df = pd.DataFrame(team_stats)
 
-print(f"Matchup IDs: {league.matchup_ids}")
+    # Rename unidentified stat
+    df.rename(columns={"16": "PTS"}, inplace=True)
+
+    # Calculate goalie save percentage
+    df["SV%"] = (df["SV"] / df["SA"].replace(0, float("nan"))).round(3)
+
+    # Organize columns
+    columns = [
+        "Team",
+        "G", "A", "PTS", "+/-",
+        "PPG", "PPA", "PPP", "SHA", "SHP",
+        "FOW", "SOG", "HIT", "BLK",
+        "W", "L", "OTL", "SO", "SA", "GA", "SV", "SV%"
+    ]
+
+    # Retain any additional stats ESPN provides
+    extra_columns = [col for col in df.columns if col not in columns]
+
+    df = df.reindex(columns=columns + extra_columns)
+
+    # Export to CSV
+    df.to_csv("espn_TeamStats.csv", index=False, encoding="utf-8-sig")
+
+def get_Matchups():
+    for week in range(1, league.currentMatchupPeriod + 1):
+        matchups = league.scoreboard(matchupPeriod=week)
+
+        for matchup in matchups:
+            if matchup.winner not in ("HOME", "AWAY", "TIE"):
+                continue
+
+            print(
+                f"Week {week}: "
+                f"{matchup.home_team.team_name} "
+                f"{matchup.home_final_score} - "
+                f"{matchup.away_final_score} "
+                f"{matchup.away_team.team_name}"
+            )
+
+def matchup_Difference():
+    data = {
+        "Home_Team": [],
+        "Home_Score": [],
+        "Away_Team": [],
+        "Away_Score": []
+    }
+    for week in range(1, league.currentMatchupPeriod + 1):
+        matchups = league.scoreboard(matchupPeriod=week)
+
+        for matchup in matchups:
+            if matchup.winner not in ("HOME", "AWAY", "TIE"):
+                continue
+            data["Home_Team"].append(matchup.home_team)
+            data["Home_Score"].append(matchup.home_final_score)
+            data["Away_Team"].append(matchup.away_team)
+            data["Away_Score"].append(matchup.away_final_score)
+
+    with open("matchupDifference_output.csv", "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(data.keys())  # Write headers
+        writer.writerows(zip(*data.values()))  # Transpose and write rows
+
+def team_Scores():
+    data = {
+        "Team_Name": [],
+        "Standing": [],
+        "Longest Win Streak": [],
+        "Total": [],
+        "Average": [],
+        "Highest": [],
+        "Lowest": [],
+        "Standard Deviation": []
+    }
+    for team in league.teams:
+        scores = []
+        streak = longest = 0
+        for matchup in team.schedule:
+            if matchup.winner not in ("HOME", "AWAY", "TIE"):
+                continue
+            home = matchup.home_team == team
+            scores.append(matchup.home_final_score if home else matchup.away_final_score)
+            won = matchup.winner == ("HOME" if home else "AWAY")
+            streak = streak + 1 if won else 0
+            longest = max(longest, streak)
+
+        if scores:
+            data["Team_Name"].append(team.team_name)
+            data["Standing"].append(team.standing)
+            data["Longest Win Streak"].append(longest)
+            data["Total"].append(sum(scores))
+            data["Average"].append(statistics.mean(scores))
+            data["Highest"].append(max(scores))
+            data["Lowest"].append(min(scores))
+            data["Standard Deviation"].append(statistics.pstdev(scores))
+
+    best = max(data["Longest Win Streak"], default=0)
+    if best:
+        leaders = [name for name, wins in zip(data["Team_Name"], data["Longest Win Streak"]) if wins == best]
+        print(f"Longest win streak ({best}): {', '.join(leaders)}")
+    else:
+        print("No wins recorded yet.")
+
+    with open("matchupScores_output.csv", "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(data.keys())  # Write headers
+        writer.writerows(zip(*data.values()))  # Transpose and write rows
+
+get_teamStats()
+team_Scores()
 print("Done")
