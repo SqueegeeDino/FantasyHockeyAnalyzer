@@ -142,6 +142,16 @@ def team_Scores():
         writer.writerow(data.keys())  # Write headers
         writer.writerows(zip(*data.values()))  # Transpose and write rows
 
-get_teamStats()
-team_Scores()
-print("Done")
+def get_rosters_detailed():
+    """Get existing rosters"""
+    for team in league.teams:
+        print(f"Team name: {team.team_name}")
+        for player in team.roster:
+            pprint(player.__dict__)
+
+def get_rosters():
+    for team in league.teams:
+        print(f"Team name: {team.team_name}")
+        for player in team.roster:
+            print(f"Player: {player.name} - ID: {player.playerId}")
+get_rosters()

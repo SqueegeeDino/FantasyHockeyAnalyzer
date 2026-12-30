@@ -162,7 +162,6 @@ def build_ff_indexes():
     print(f"Indexes ready: {count} listing players; {rostered} rostered.")
     return count
 
-
 def ff_FARefresh(on_progress=None):
     table_name = "player_index_ff_fa" # Creating a table_name variable makes this a potentially reusable function further down the line
     conn = sqlite3.connect(DB_PATH)
