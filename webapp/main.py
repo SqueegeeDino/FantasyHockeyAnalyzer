@@ -1,3 +1,5 @@
+from contextlib import closing
+
 import streamlit as st
 import sqlite3
 import pandas as pd
@@ -66,14 +68,7 @@ def get_rankings(min_games, l_cleanedFilter):
     hSc.dbBuildUnifiedFantasyView(False)
 
     query = """
-        SELECT
-            playerFullName,
-            positionCode,
-            gamesPlayed,
-            fantasy_points_total,
-            fantasy_points_per_game,
-            freeAgent,
-            teamAbbrevs
+        SELECT *
         FROM unified_fantasy_points
         WHERE gamesPlayed >= ?
           AND (? = 0 OR freeAgent = 1)
@@ -87,7 +82,7 @@ def get_rankings(min_games, l_cleanedFilter):
 
     query += " ORDER BY fantasy_points_total DESC"
 
-    with sqlite3.connect(DB_PATH) as conn:
+    with closing(sqlite3.connect(DB_PATH)) as conn:
         return pd.read_sql_query(query, conn, params=params)
 
 # === Top of page generation
@@ -191,7 +186,64 @@ if reload_requested:
 
 
 # Labels, tooltips, other table config items
+DEFAULT_VISIBLE_COLUMNS = [
+    "playerFullName",
+    "positionCode",
+    "gamesPlayed",
+    "fantasy_points_total",
+    "fantasy_points_per_game",
+    "freeAgent",
+    "teamAbbrevs",
+]
+
+def stat_column(label, help_text, fmt="%d"):
+    return st.column_config.NumberColumn(label, help=help_text, format=fmt)
+
+
 COLUMN_CONFIG = {
+      "ff_id": stat_column("FF ID", "Fleaflicker player ID"),
+      "seasonId": stat_column("Season", "NHL season as start year and end year"),
+      "lastName": st.column_config.Column("Last Name", help="Player surname"),
+      "playerType": st.column_config.Column("Player Type", help="Skater or goalie"),
+      "shootsCatches": st.column_config.Column("Shoots/Catches", help="Shooting or catching side (L or R)"),
+      "goals": stat_column("G", "Goals scored"),
+      "assists": stat_column("A", "Assists"),
+      "points": stat_column("PTS", "Goals plus assists"),
+      "pointsPerGame": stat_column("PTS/GP", "NHL points per game", "%.3f"),
+      "plusMinus": stat_column("+/-", "Plus/minus rating"),
+      "penaltyMinutes": stat_column("PIM", "Penalty minutes"),
+      "evGoals": stat_column("EVG", "Even-strength goals"),
+      "evPoints": stat_column("EVP", "Even-strength points"),
+      "ppGoals": stat_column("PPG", "Power-play goals"),
+      "ppPoints": stat_column("PPP", "Power-play points"),
+      "shGoals": stat_column("SHG", "Short-handed goals"),
+      "shPoints": stat_column("SHP", "Short-handed points"),
+      "gameWinningGoals": stat_column("GWG", "Game-winning goals"),
+      "otGoals": stat_column("OTG", "Overtime goals"),
+      "shots": stat_column("SOG", "Shots on goal"),
+      "shootingPct": stat_column("S%", "Shooting percentage", "percent"),
+      "faceoffWinPct": stat_column("FO%", "Faceoff win percentage", "percent"),
+      "hits": stat_column("HIT", "Hits"),
+      "blockedShots": stat_column("BLK", "Shots blocked"),
+      "timeOnIcePerGame": st.column_config.TextColumn("TOI/GP", help="Skater ice time per game (minutes:seconds)"),
+      "realtimeTOI": st.column_config.TextColumn("RT TOI/GP", help="Realtime report ice time per game (minutes:seconds)"),
+      "gamesStarted": stat_column("GS", "Games started in goal"),
+      "wins": stat_column("W", "Goalie wins"),
+      "losses": stat_column("L", "Goalie losses"),
+      "otLosses": stat_column("OTL", "Overtime losses"),
+      "ties": stat_column("T", "Ties"),
+      "shutouts": stat_column("SO", "Shutouts"),
+      "shotsAgainst": stat_column("SA", "Shots against"),
+      "saves": stat_column("SV", "Saves"),
+      "savePct": stat_column("SV%", "Save percentage", "percent"),
+      "goalsAgainst": stat_column("GA", "Goals against"),
+      "goalsAgainstAverage": stat_column("GAA", "Goals against per 60 minutes", "%.2f"),
+      "timeOnIce": st.column_config.TextColumn("TOI", help="Total goalie ice time (minutes:seconds)"),
+      "nhl_id": st.column_config.NumberColumn(
+            label="NHL ID",
+            help="Unique player ID assigned by the NHL",
+            format="%d",
+      ),
       "playerFullName": st.column_config.Column(
             label="Player",
             help="Full name of player"
@@ -222,17 +274,20 @@ COLUMN_CONFIG = {
       ),
 }
 
-selection_mode = "single-row"
+selection_mode = "single-cell"
 
+display_rankings = prepare_display(rankings_filtered, rename_columns=False)
 table_event = table_area.dataframe(
-    prepare_display(rankings_filtered, rename_columns=False),
+    display_rankings,
     column_config=COLUMN_CONFIG,
+    column_order=DEFAULT_VISIBLE_COLUMNS,
     hide_index=True, 
     width="stretch",
     on_select="rerun",
     selection_mode=selection_mode)
 
-if table_event.selection.rows:
-     selected_idx = table_event.selection.rows[0]
-     selected_item = rankings_filtered.iloc[selected_idx]
-     st.write(f"Selected player {selected_item}")
+if table_event.selection.cells:
+    row_position, _ = table_event.selection.cells[0]
+    selected_player = rankings_filtered.iloc[row_position]
+    st.subheader(selected_player["playerFullName"])
+    st.write(display_rankings.iloc[row_position].astype("string").rename("Value"))

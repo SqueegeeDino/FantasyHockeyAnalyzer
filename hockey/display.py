@@ -16,8 +16,18 @@ def format_availability(value):
     return {1: "FA", 0: "Rostered"}.get(value, "Unknown")
 
 
+def format_ice_time(seconds):
+    if pd.isna(seconds):
+        return None
+    minutes, remainder = divmod(int(seconds + 0.5), 60)
+    return f"{minutes:02d}:{remainder:02d}"
+
+
 VALUE_FORMATTERS = {
     "freeAgent": format_availability,
+    "timeOnIcePerGame": format_ice_time,
+    "realtimeTOI": format_ice_time,
+    "timeOnIce": format_ice_time,
 }
 
 
@@ -27,6 +37,12 @@ def prepare_display(data: pd.DataFrame, *, rename_columns: bool = True) -> pd.Da
     for column, formatter in VALUE_FORMATTERS.items():
         if column in display.columns:
             display[column] = display[column].map(formatter)
+            if formatter is format_ice_time:
+                # Equal widths keep text sorting chronological for season totals.
+                times = display[column].astype("string")
+                width = times.str.len().max()
+                if pd.notna(width):
+                    display[column] = times.str.zfill(int(width))
 
     if rename_columns:
         return display.rename(columns=COLUMN_LABELS)

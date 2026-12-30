@@ -226,6 +226,37 @@ def dbBuildTrendView():
 
 # === Final view builing ===
 # Builds a unified view combining both skater and goalie stats with Fantasy Points calculated dynamically using the 'score' table
+def _season_stat_columns(cur):
+    """Align the dynamic raw tables by name for the two UNION ALL branches."""
+    # These fields already have normalized names or explicit defaults in the view.
+    normalized = {
+        "playerId", "skaterFullName", "goalieFullName", "positionCode",
+        "gamesPlayed", "teamAbbrevs", "hits", "blockedShots",
+    }
+
+    def columns(table, alias):
+        result = {}
+        for row in cur.execute(f"PRAGMA table_info({table})"):
+            name = row[1]
+            if name in normalized:
+                continue
+            if alias == "rth" and name in {"seasonId", "timeOnIcePerGame"}:
+                continue  # Join key and realtimeTOI are already represented.
+            quoted = '"' + name.replace('"', '""') + '"'
+            result[quoted] = f"{alias}.{quoted}"
+        return result
+
+    skaters = columns("rawstats_dynamic_skater", "ps")
+    skaters.update(columns("rawstats_dynamic_skater_realtime", "rth"))
+    goalies = columns("rawstats_dynamic_goalie", "ps")
+    names = sorted(skaters.keys() | goalies.keys())
+
+    def projection(source):
+        return "".join(f",\n        {source.get(name, 'NULL')} AS {name}" for name in names)
+
+    return projection(skaters), projection(goalies)
+
+
 def dbBuildUnifiedFantasyView(debug=True):
     conn = sqlite3.connect(DB_PATH)
     cur = conn.cursor()
@@ -287,6 +318,8 @@ def dbBuildUnifiedFantasyView(debug=True):
     skater_expr = " + ".join(skater_terms)
     goalie_expr = " + ".join(goalie_terms)
 
+    skater_stats, goalie_stats = _season_stat_columns(cur)
+
     # === skater query with realtime join ===
     skater_query = f"""
     SELECT
@@ -306,7 +339,7 @@ def dbBuildUnifiedFantasyView(debug=True):
         ROUND(({skater_expr}) / NULLIF(ps.gamesPlayed, 0), 3) AS fantasy_points_per_game,
         COALESCE(rth.hits, 0) AS hits,
         COALESCE(rth.blockedShots, 0) AS blockedShots,
-        COALESCE(rth.timeOnIcePerGame, 0) AS realtimeTOI
+        COALESCE(rth.timeOnIcePerGame, 0) AS realtimeTOI{skater_stats}
     FROM rawstats_dynamic_skater ps
     LEFT JOIN rawstats_dynamic_skater_realtime rth
         ON ps.playerId = rth.playerId
@@ -317,7 +350,7 @@ def dbBuildUnifiedFantasyView(debug=True):
         ON pl.ff_id = rostered.ff_id
     """
 
-    # === goalie query unchanged (no realtime join, they don't live there) ===
+    # === goalie query ===
     goalie_query = f"""
     SELECT
         ps.playerId AS nhl_id,
@@ -336,7 +369,7 @@ def dbBuildUnifiedFantasyView(debug=True):
         ROUND(({goalie_expr}) / NULLIF(ps.gamesPlayed, 0), 3) AS fantasy_points_per_game,
         0 AS hits,
         0 AS blockedShots,
-        0 AS realtimeTOI
+        0 AS realtimeTOI{goalie_stats}
     FROM rawstats_dynamic_goalie ps
     LEFT JOIN player_index_local pl
         ON ps.playerId = pl.nhl_id
@@ -351,9 +384,13 @@ def dbBuildUnifiedFantasyView(debug=True):
     {goalie_query};
     """
 
-    cur.execute("DROP VIEW IF EXISTS unified_fantasy_points")
-    cur.execute(unified_sql)
-    conn.commit()
-    conn.close()
+    try:
+        with conn:
+            cur.execute("BEGIN")
+            cur.execute("DROP VIEW IF EXISTS unified_fantasy_points")
+            cur.execute(unified_sql)
+            cur.execute("SELECT * FROM unified_fantasy_points LIMIT 0")
+    finally:
+        conn.close()
 
     print("✅ Rebuilt unified_fantasy_points with realtime join.")
